@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pulse — Breathe With Me</title>
+<meta name="description" content="Pulse is a calming anxiety first-aid tool with guided breathing, generative audio, and grounding exercises.">
+<script src="https://cdn.jsdelivr.net/npm/tone@14.7.77/build/Tone.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#0b0e1a;--surface:#131730;--accent:#6c5ce7;--glow:rgba(108,92,231,.35);--text:#c8cad8;--text-dim:#6b6e82;--panic:#e74c3c;--radius:18px;--transition:.6s cubic-bezier(.4,0,.2,1)}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100dvh;display:flex;flex-direction:column;align-items:center;overflow-x:hidden;transition:background var(--transition),filter var(--transition)}
+body.panic-active{--bg:#060810;filter:brightness(.85)}
+
+/* ── Header ── */
+header{text-align:center;padding:2rem 1rem .5rem;width:100%}
+header h1{font-size:1.4rem;font-weight:300;letter-spacing:.35em;text-transform:uppercase;background:linear-gradient(135deg,#a78bfa,#6c5ce7);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+
+/* ── Pattern selector ── */
+.patterns{display:flex;gap:.5rem;flex-wrap:wrap;justify-content:center;padding:.4rem 1rem}
+.patterns button{background:var(--surface);border:1px solid rgba(255,255,255,.06);color:var(--text-dim);padding:.45rem 1rem;border-radius:999px;font-size:.78rem;cursor:pointer;transition:all .3s}
+.patterns button.active,.patterns button:hover{background:var(--accent);color:#fff;border-color:var(--accent)}
+
+/* ── Orb area ── */
+.orb-wrap{position:relative;display:flex;align-items:center;justify-content:center;flex:1;width:100%;max-height:52vh}
+canvas#orb{width:min(72vw,340px);height:min(72vw,340px)}
+.cue{position:absolute;bottom:12%;font-size:1.15rem;font-weight:300;letter-spacing:.12em;opacity:.85;transition:opacity .4s;text-align:center;pointer-events:none}
+
+/* ── Controls ── */
+.controls{display:flex;gap:.6rem;flex-wrap:wrap;justify-content:center;padding:.6rem 1rem}
+.btn{border:none;padding:.55rem 1.4rem;border-radius:var(--radius);font-size:.82rem;cursor:pointer;transition:all .3s;font-weight:500}
+.btn-start{background:var(--accent);color:#fff}
+.btn-start:hover{background:#7e6ff0}
+.btn-panic{background:var(--panic);color:#fff;border-radius:var(--radius)}
+.btn-panic:hover{background:#c0392b}
+.btn-pulse{background:var(--surface);color:var(--text-dim);border:1px solid rgba(255,255,255,.06)}
+.btn-pulse.active{background:rgba(108,92,231,.2);color:var(--accent);border-color:var(--accent)}
+.btn-mute{background:var(--surface);color:var(--text-dim);border:1px solid rgba(255,255,255,.06);font-size:.75rem;padding:.45rem 1rem;border-radius:999px}
+.btn-mute.active{color:var(--panic)}
+
+/* ── Grounding overlay ── */
+.grounding{position:fixed;inset:0;background:rgba(6,8,16,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2rem;opacity:0;pointer-events:none;transition:opacity .6s;z-index:90}
+.grounding.visible{opacity:1;pointer-events:auto}
+.grounding h2{font-size:1.1rem;font-weight:300;letter-spacing:.2em;margin-bottom:1.5rem;color:var(--accent)}
+.grounding .step{font-size:1.4rem;font-weight:300;text-align:center;line-height:1.6;max-width:340px;min-height:3.6em}
+.grounding .step-nav{display:flex;gap:1rem;margin-top:2rem}
+.grounding .step-nav button{background:var(--surface);border:1px solid rgba(255,255,255,.08);color:var(--text);padding:.5rem 1.6rem;border-radius:var(--radius);cursor:pointer;font-size:.85rem}
+.grounding .step-nav button:hover{border-color:var(--accent)}
+.grounding .close-btn{position:absolute;top:1.2rem;right:1.4rem;background:none;border:none;color:var(--text-dim);font-size:1.5rem;cursor:pointer}
+
+/* ── Pulse reader ── */
+.pulse-panel{text-align:center;padding:.3rem 1rem;font-size:.78rem;color:var(--text-dim);min-height:2.4em;transition:opacity .4s}
+.pulse-panel .bpm{font-size:1.8rem;font-weight:300;color:var(--accent);letter-spacing:.06em}
+.pulse-panel video{display:none}
+
+/* ── Footer ── */
+footer{text-align:center;padding:.8rem 1rem 1.2rem;font-size:.65rem;color:var(--text-dim);opacity:.6;max-width:480px}
+</style>
+</head>
+<body>
+
+<header><h1>Pulse</h1></header>
+
+<div class="patterns" role="radiogroup" aria-label="Breathing pattern">
+  <button class="active" data-pattern="box">Box 4-4-4-4</button>
+  <button data-pattern="relax">4-7-8 Relaxing</button>
+  <button data-pattern="coherent">Coherent 5.5-5.5</button>
+</div>
+
+<div class="orb-wrap">
+  <canvas id="orb"></canvas>
+  <div class="cue" id="cue"></div>
+</div>
+
+<div class="controls">
+  <button class="btn btn-start" id="startBtn">Start</button>
+  <button class="btn btn-panic" id="panicBtn">🚨 Panic Mode</button>
+  <button class="btn btn-pulse" id="pulseBtn">❤️ Read Pulse</button>
+  <button class="btn btn-mute" id="muteBtn">🔇 Mute</button>
+</div>
+
+<div class="pulse-panel" id="pulsePanel">
+  <video id="pulseVideo" autoplay playsinline></video>
+  <canvas id="pulseCanvas" style="display:none"></canvas>
+  <div id="pulseInfo"></div>
+</div>
+
+<!-- Grounding overlay -->
+<div class="grounding" id="grounding">
+  <button class="close-btn" id="groundClose" aria-label="Close grounding guide">&times;</button>
+  <h2>5-4-3-2-1 Grounding</h2>
+  <div class="step" id="groundStep"></div>
+  <div class="step-nav">
+    <button id="groundPrev">← Back</button>
+    <button id="groundNext">Next →</button>
+  </div>
+</div>
+
+<footer>This is a relaxation tool, not a medical device or substitute for professional care.</footer>
+
+<script>
+/* ── Breathing patterns (seconds per phase) ── */
+const PATTERNS = {
+  box:      { phases: ['Breathe in','Hold','Breathe out','Hold'], times: [4,4,4,4] },
+  relax:    { phases: ['Breathe in','Hold','Breathe out'], times: [4,7,8] },
+  coherent: { phases: ['Breathe in','Breathe out'], times: [5.5,5.5] }
+};
+
+/* ── Grounding steps ── */
+const GROUND_STEPS = [
+  '👁️ Name <strong>5 things</strong> you can see right now.',
+  '✋ Name <strong>4 things</strong> you can touch around you.',
+  '👂 Name <strong>3 things</strong> you can hear.',
+  '👃 Name <strong>2 things</strong> you can smell.',
+  '👅 Name <strong>1 thing</strong> you can taste.'
+];
+
+/* ── State ── */
+let running = false, pattern = PATTERNS.box, phaseIdx = 0, phaseStart = 0;
+let muted = false, panicActive = false, groundIdx = 0;
+
+/* ── Canvas orb ── */
+const cvs = document.getElementById('orb'), ctx = cvs.getContext('2d');
+function sizeCanvas(){ const s = Math.min(window.innerWidth*.72,340)*devicePixelRatio; cvs.width=cvs.height=s; }
+sizeCanvas(); window.addEventListener('resize', sizeCanvas);
+
+function drawOrb(t){
+  const s = cvs.width, c = s/2, maxR = s*.38, minR = s*.22;
+  const phase = pattern.phases[phaseIdx] || '';
+  const dur = pattern.times[phaseIdx] || 4;
+  const elapsed = running ? (t - phaseStart)/1000 : 0;
+  let frac = Math.min(elapsed / dur, 1);
+  /* Smooth easing */
+  frac = .5 - .5*Math.cos(frac * Math.PI);
+  let radius;
+  if(phase.includes('in')) radius = minR + (maxR-minR)*frac;
+  else if(phase.includes('out')) radius = maxR - (maxR-minR)*frac;
+  else radius = minR + (maxR-minR)*.5 + Math.sin(t/600)*(maxR-minR)*.06; /* gentle sway on hold */
+
+  ctx.clearRect(0,0,s,s);
+  /* Glow layers */
+  for(let i=3;i>=0;i--){
+    const r = radius + i*s*.04;
+    const a = .08 - i*.018;
+    const grad = ctx.createRadialGradient(c,c,0,c,c,r);
+    grad.addColorStop(0,`rgba(108,92,231,${a+.05})`);
+    grad.addColorStop(1,`rgba(108,92,231,0)`);
+    ctx.beginPath(); ctx.arc(c,c,r,0,Math.PI*2); ctx.fillStyle=grad; ctx.fill();
+  }
+  /* Core orb */
+  const coreGrad = ctx.createRadialGradient(c,c,0,c,c,radius);
+  coreGrad.addColorStop(0,'rgba(167,139,250,.55)');
+  coreGrad.addColorStop(.6,'rgba(108,92,231,.35)');
+  coreGrad.addColorStop(1,'rgba(108,92,231,.05)');
+  ctx.beginPath(); ctx.arc(c,c,radius,0,Math.PI*2); ctx.fillStyle=coreGrad; ctx.fill();
+
+  /* Phase progress on orb — check if it's running */
+  if(running) updateAudio(frac, phase);
+}
+
+/* ── Animation loop ── */
+let raf;
+function tick(t){
+  if(!phaseStart) phaseStart = t;
+  const dur = pattern.times[phaseIdx]*1000;
+  if(running && t - phaseStart >= dur){ phaseIdx = (phaseIdx+1) % pattern.phases.length; phaseStart = t; }
+  document.getElementById('cue').textContent = running ? (pattern.phases[phaseIdx]||'') + '…' : '';
+  drawOrb(t);
+  raf = requestAnimationFrame(tick);
+}
+raf = requestAnimationFrame(tick);
+
+/* ── Tone.js audio ── */
+let synth, filter, lfo, audioReady = false;
+async function initAudio(){
+  if(audioReady) return;
+  await Tone.start();
+  filter = new Tone.Filter({frequency:300, type:'lowpass', rolloff:-24}).toDestination();
+  synth = new Tone.PolySynth(Tone.FMSynth,{
+    volume:-18, harmonicity:1.5, modulationIndex:2,
+    envelope:{attack:2,decay:1,sustain:.7,release:3},
+    modulation:{type:'sine'},
+    modulationEnvelope:{attack:1,decay:.5,sustain:.6,release:2}
+  }).connect(filter);
+  /* Soft chord */
+  synth.triggerAttack(['C2','G2','E3','B3']);
+  audioReady = true;
+}
+
+function updateAudio(frac, phase){
+  if(!audioReady || muted) return;
+  let brightness, vol;
+  if(phase.includes('in')){ brightness=300+frac*900; vol=-18+frac*8; }
+  else if(phase.includes('out')){ brightness=1200-frac*900; vol=-10-frac*8; }
+  else { brightness=600+Math.sin(Date.now()/800)*80; vol=-14; }
+  filter.frequency.rampTo(brightness,.3);
+  synth.volume.rampTo(vol,.3);
+}
+function stopAudio(){ if(audioReady){ synth.releaseAll(); audioReady=false; } }
+
+/* ── Start / Stop ── */
+const startBtn = document.getElementById('startBtn');
+startBtn.onclick = async ()=>{
+  running = !running;
+  startBtn.textContent = running ? 'Stop' : 'Start';
+  if(running){ phaseIdx=0; phaseStart=0; if(!muted) await initAudio(); }
+  else { stopAudio(); document.getElementById('cue').textContent=''; }
+};
+
+/* ── Pattern buttons ── */
+document.querySelectorAll('.patterns button').forEach(b=>{
+  b.onclick=()=>{
+    document.querySelectorAll('.patterns button').forEach(x=>x.classList.remove('active'));
+    b.classList.add('active');
+    pattern = PATTERNS[b.dataset.pattern];
+    phaseIdx=0; phaseStart=0;
+  };
+});
+
+/* ── Mute ── */
+const muteBtn = document.getElementById('muteBtn');
+muteBtn.onclick=()=>{
+  muted=!muted;
+  muteBtn.classList.toggle('active',muted);
+  muteBtn.textContent = muted ? '🔇 Unmute' : '🔇 Mute';
+  if(muted) stopAudio();
+  else if(running) initAudio();
+};
+
+/* ── Panic mode ── */
+const panicBtn = document.getElementById('panicBtn');
+const grounding = document.getElementById('grounding');
+panicBtn.onclick=()=>{
+  panicActive=true; document.body.classList.add('panic-active');
+  /* Switch to 4-7-8 */
+  document.querySelectorAll('.patterns button').forEach(x=>x.classList.remove('active'));
+  document.querySelector('[data-pattern="relax"]').classList.add('active');
+  pattern=PATTERNS.relax; phaseIdx=0; phaseStart=0;
+  if(!running) startBtn.click();
+  /* Show grounding */
+  groundIdx=0; renderGround(); grounding.classList.add('visible');
+};
+document.getElementById('groundClose').onclick=()=>{ grounding.classList.remove('visible'); document.body.classList.remove('panic-active'); panicActive=false; };
+document.getElementById('groundNext').onclick=()=>{ if(groundIdx<GROUND_STEPS.length-1) groundIdx++; renderGround(); };
+document.getElementById('groundPrev').onclick=()=>{ if(groundIdx>0) groundIdx--; renderGround(); };
+function renderGround(){ document.getElementById('groundStep').innerHTML=GROUND_STEPS[groundIdx]; }
+renderGround();
+
+/* ── Pulse reader (rPPG) ── */
+let pulseActive=false, pulseStream=null;
+const pulseBtn=document.getElementById('pulseBtn'), pulsePanel=document.getElementById('pulsePanel');
+const pulseVideo=document.getElementById('pulseVideo'), pulseCvs=document.getElementById('pulseCanvas'), pulseCtx=pulseCvs.getContext('2d');
+let redSamples=[], lastSampleT=0;
+
+pulseBtn.onclick=async()=>{
+  if(pulseActive){ stopPulse(); return; }
+  try{
+    pulseStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:64,height:64}});
+    pulseVideo.srcObject=pulseStream; pulseActive=true;
+    pulseBtn.classList.add('active');
+    document.getElementById('pulseInfo').innerHTML='<span style="color:var(--text-dim)">Place finger over rear camera & flashlight. Sampling…</span>';
+    pulseCvs.width=pulseCvs.height=64;
+    requestAnimationFrame(samplePulse);
+  } catch(e){
+    document.getElementById('pulseInfo').innerHTML='<span style="color:var(--panic)">Camera access denied. Enable camera permissions to use pulse reader.</span>';
+  }
+};
+
+function samplePulse(t){
+  if(!pulseActive) return;
+  if(t-lastSampleT>50){ /* ~20 fps sampling */
+    pulseCtx.drawImage(pulseVideo,0,0,64,64);
+    const d=pulseCtx.getImageData(0,0,64,64).data;
+    let rSum=0; for(let i=0;i<d.length;i+=4) rSum+=d[i];
+    redSamples.push({t,v:rSum/(d.length/4)});
+    if(redSamples.length>300) redSamples.shift(); /* ~15 sec window */
+    lastSampleT=t;
+    if(redSamples.length>60) estimateBPM();
+  }
+  requestAnimationFrame(samplePulse);
+}
+
+function estimateBPM(){
+  /* Simple peak-detection on smoothed red channel */
+  const vals=redSamples.map(s=>s.v);
+  /* Moving average smooth */
+  const sm=[]; const w=5;
+  for(let i=0;i<vals.length;i++){
+    let s=0,c=0; for(let j=Math.max(0,i-w);j<=Math.min(vals.length-1,i+w);j++){s+=vals[j];c++;} sm.push(s/c);
+  }
+  /* Detect peaks */
+  const peaks=[];
+  for(let i=2;i<sm.length-2;i++){
+    if(sm[i]>sm[i-1]&&sm[i]>sm[i-2]&&sm[i]>sm[i+1]&&sm[i]>sm[i+2]) peaks.push(i);
+  }
+  if(peaks.length<3) return;
+  /* Average interval */
+  let intSum=0;
+  for(let i=1;i<peaks.length;i++) intSum += redSamples[peaks[i]].t - redSamples[peaks[i-1]].t;
+  const avgInt = intSum/(peaks.length-1);
+  if(avgInt<300||avgInt>2000) return; /* implausible */
+  const bpm = Math.round(60000/avgInt);
+  document.getElementById('pulseInfo').innerHTML=`<span class="bpm">${bpm} BPM</span><br><span style="font-size:.7rem;color:var(--text-dim)">Estimate — keep finger steady</span>`;
+}
+
+function stopPulse(){
+  pulseActive=false;
+  if(pulseStream) pulseStream.getTracks().forEach(t=>t.stop());
+  pulseBtn.classList.remove('active');
+  document.getElementById('pulseInfo').textContent='';
+  redSamples=[];
+}
+</script>
+</body>
+</html>
